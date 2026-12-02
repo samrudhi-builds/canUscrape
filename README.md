@@ -1,216 +1,78 @@
-# canUscrape - CLI Reconnaissance Tool
+# canUscrape
 
-> An automated robots.txt auditor for Ethical Hackers, Penetration Testers, and Security Researchers.
+canUscrape is a Ruby command-line tool for checking what a site's `robots.txt` asks a crawler to do. Give it a URL and it prints the crawling decision, the rule that explains it, and any sitemap URLs the site declares. It checks one path at a time and only requests the policy file and its redirects.
 
-**canUscrape** is a lightweight Ruby CLI tool designed to perform quick reconnaissance on web targets. It fetches and parses a site's robots.txt file to determine scraping permissions, identify hidden directories, and assist in ethical data gathering during security assessments.
+![Terminal audit of ruby-lang.org showing the matching Allow rule and the site's sitemap](docs/terminal.png)
 
----
+## Install
 
-## Cyber Security Perspective
+Use Ruby with its standard HTTP and OpenSSL libraries. The project is tested with Ruby 3.4.10. The CLI needs no additional gems.
 
-In the realm of **OSINT (Open Source Intelligence)** and penetration testing, robots.txt is often a goldmine for security researchers. This file reveals:
-
-### Hidden Attack Surfaces
-Administrators often use "Disallow" rules to hide sensitive paths like:
-- `/admin` - Administrative panels
-- `/staging` - Unpatched development environments
-- `/backup` - Database dumps or backup files
-- `/config` - Configuration files
-- `/.git` - Exposed version control repositories
-- `/api/internal` - Internal API endpoints
-
-**Security Impact**: These "hidden" paths are publicly disclosed and should be considered part of your attack surface during a pentest.
-
-### Sitemap Intelligence
-Discovering sitemaps enables:
-- Complete directory enumeration
-- Endpoint discovery for API testing
-- Identification of forgotten or legacy pages
-- Parameter discovery for injection testing
-
-### Compliance During Red Team Operations
-- Ensures automated tools respect site policies during authorized testing
-- Prevents unnecessary IP bans that could compromise stealth operations
-- Documents responsible reconnaissance practices for client reports
-
-### Common Security Findings via robots.txt
-```
-Disallow: /admin/           → Potential unauthorized access
-Disallow: /backup/          → Possible data exposure
-Disallow: /private/         → Access control review needed
-Disallow: /.env             → Environment variable leakage
-Disallow: /api/v1/internal/ → Hidden API endpoints
-```
-
----
-
-## Features
-
-- **Automated Recon**: Instantly checks the root directory for robots.txt
-- **Targeted Auditing**: Check permissions for specific subdirectories or files
-- **Sitemap Discovery**: Automatically flags sitemap URLs for further mapping
-- **HTTP Status Handling**: Differentiates between missing files (404) and access denial (403)
-- **Color-Coded Output**: Quick visual indicators for security assessments
-- **Penetration Testing Ready**: Integrates into security workflows and reconnaissance phases
-
----
-
-## Installation
-
-Ensure you have Ruby installed (3.0+ recommended), then:
-
-```bash
-git clone https://github.com/your-username/canUscrape.git
+```sh
+git clone https://github.com/samrudhi-builds/canUscrape.git
 cd canUscrape
-bundle install
+ruby bin/can_u_scrape.rb --help
 ```
-
----
 
 ## Usage
 
-### Basic Reconnaissance
-Run the auditor against any domain:
+```sh
+# Check the path in the URL against the wildcard user-agent group.
+ruby bin/can_u_scrape.rb https://www.ruby-lang.org/en/
 
-```bash
-ruby bin/can_u_scrape.rb https://example.com
+# Evaluate a named crawler's policy for a particular path and query.
+ruby bin/can_u_scrape.rb --user-agent ExampleBot https://example.org '/news?lang=en'
 ```
 
-### Targeted Path Analysis
-Check specific endpoints during security assessments:
+A separate path overrides the path and query in the URL. Quote paths containing shell characters, and percent-encode spaces. Use an absolute HTTP or HTTPS URL without credentials. URL fragments are ignored. The audit request identifies itself as `canUscrape-audit-bot` regardless of the crawler selected for evaluation.
 
-```bash
-ruby bin/can_u_scrape.rb https://example.com /admin
+### Example output
+
+Captured from Ruby's website on 2 December 2026. Its policy can change.
+
+```text
+Policy:     https://www.ruby-lang.org/robots.txt
+HTTP:       200
+User-agent: *
+Path:       /en/
+Crawling:   allowed
+Rule:       Allow: /
+Sitemaps:   1
+  https://www.ruby-lang.org/sitemap.xml
 ```
 
-### Penetration Testing Examples
+## How rules are evaluated
 
-```bash
-# Recon against potential admin panel
-ruby bin/can_u_scrape.rb https://target.com /admin
+- Crawler names match case-insensitively. All groups naming the selected crawler contribute rules. If none match, the wildcard groups apply.
+- Paths match from the beginning and are case-sensitive. The longest matching rule wins, with `Allow` preferred on ties. Rules support `*` wildcards, a trailing `$` end marker, and percent-encoded paths.
+- A path with no matching rule is allowed by the policy. The policy file itself is implicitly allowed.
+- Absolute HTTP and HTTPS sitemap declarations are printed once each, in file order. They apply across crawler groups.
 
-# Check for exposed API documentation
-ruby bin/can_u_scrape.rb https://target.com /api/docs
+The matching rules come from the [Robots Exclusion Protocol (RFC 9309)](https://www.rfc-editor.org/rfc/rfc9309.html).
 
-# Test for backup directory disclosure
-ruby bin/can_u_scrape.rb https://target.com /backup
+## Errors and limits
 
-# Check staging environment
-ruby bin/can_u_scrape.rb https://target.com /staging
+| Exit | Meaning |
+| --- | --- |
+| `0` | The audit produced a decision, including a disallow result, or help was displayed. |
+| `1` | The audit could not evaluate a complete policy. Read the HTTP status or error message. |
+| `2` | The command needs a valid URL, path or crawler token. |
 
-# Look for version control exposure
-ruby bin/can_u_scrape.rb https://target.com /.git
+A 404 or 410 means the server returned no policy file. A 401 or 403 means it refused the policy request. On a 429, wait before retrying. For server or network failures, treat crawling as disallowed until a later request succeeds.
+
+Each invocation fetches a fresh policy and follows up to five HTTP redirects, including across hosts. Redirected rules apply to the original site's path. The request has a 30-second overall deadline. Partial responses, HTML responses labelled as such, and files larger than 512 KiB produce an audit error. Extensions such as `Crawl-delay`, sitemap contents and page-level robots directives are outside the audit.
+
+## Responsible use
+
+Use canUscrape to review published crawler guidance. An allow result grants no permission to collect data. A disallow result alone establishes neither the existence of a resource nor a security vulnerability. The CLI does not visit the evaluated path or test its access controls. Respect the site's terms and the scope of any authorized assessment.
+
+## Tests
+
+The tests use Minitest 5 and mock the HTTP connection. They run offline after Minitest is installed.
+
+```sh
+gem install minitest -v '~> 5.0'
+ruby -Itest -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }'
 ```
 
----
-
-## Example Output
-
-```plaintext
-[*] Auditing: https://example.com/robots.txt
-
-[+] Status: 200 OK
-[*] Analyzing robots.txt for wildcard User-agent (*)
-
-[-] FORBIDDEN: Scraping '/admin' is restricted by robots.txt
-[!] Security Note: This path may contain sensitive resources.
-
-[i] Recon Intel: Sitemaps discovered! These are valuable for mapping the attack surface:
-   → https://example.com/sitemap.xml
-   → https://example.com/sitemap-pages.xml
-
-[*] Disallowed Paths Found (Potential Recon Targets):
-   • /admin/
-   • /backup/
-   • /private/
-   • /config/
-```
-
----
-
-## Security Use Cases
-
-### 1. **Penetration Testing Reconnaissance**
-Use during the information gathering phase to discover:
-- Forgotten admin panels
-- Development/staging environments
-- Backup directories
-- Exposed configuration files
-
-### 2. **Bug Bounty Hunting**
-Quickly enumerate potential targets:
-- Identify high-value endpoints
-- Discover deprecated APIs
-- Find forgotten subdomains via sitemaps
-
-### 3. **Security Auditing**
-- Verify that sensitive paths are properly protected (not just obscured)
-- Identify security through obscurity practices
-- Document publicly disclosed attack surface
-
-### 4. **Red Team Operations**
-- Passive reconnaissance without triggering alarms
-- Identify initial access vectors
-- Map target infrastructure stealthily
-
----
-
-## Legal Disclaimer
-
-**IMPORTANT**: This tool is for **educational and ethical purposes only**.
-
-- [+] Only use on systems you own or have **explicit written permission** to test
-- [+] Respecting robots.txt is a cornerstone of responsible web citizenship
-- [+] Always comply with applicable laws and regulations (CFAA, GDPR, etc.)
-- [-] Unauthorized access or testing is illegal and unethical
-
-**For Security Professionals**: Always ensure proper scope documentation and authorization before using this tool in any assessment.
-
----
-
-## Skills Demonstrated
-
-This project showcases capabilities relevant to cybersecurity roles:
-
-- **OSINT & Reconnaissance**: Passive information gathering techniques
-- **Ruby Development**: Clean, maintainable code for security tooling
-- **HTTP Protocol Understanding**: Status codes, headers, and web fundamentals
-- **Security Automation**: Building tools to enhance penetration testing efficiency
-- **Ethical Hacking Mindset**: Responsible disclosure and authorized testing practices
-- **Parsing & Pattern Matching**: Analyzing semi-structured security data
-
----
-
-## Contributing
-
-Security researchers and developers are welcome to contribute:
-- Additional robots.txt parsing features
-- Integration with other OSINT tools
-- Enhanced output formats (JSON, CSV for reporting)
-- Crawl-delay analysis
-- Multi-User-agent support
-
----
-
-## Related Resources
-
-- [OWASP Testing Guide - Information Gathering](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/)
-- [robots.txt RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html)
-- [Penetration Testing Execution Standard](http://www.pentest-standard.org/)
-
----
-
-## Contact
-
-For security inquiries or responsible disclosure: [samrudhib24@gmail.com]
-
----
-## License
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-
-This project is open-source under the terms of the MIT License. See the [LICENSE](LICENSE.md) file for details.
-
----
-
-*Built for the ethical hacking community*
+[MIT license](LICENSE.md)
