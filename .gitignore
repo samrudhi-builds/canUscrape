@@ -1,0 +1,6 @@
+/.bundle/
+/vendor/bundle/
+/coverage/
+.env
+.env.*
+!.env.example
